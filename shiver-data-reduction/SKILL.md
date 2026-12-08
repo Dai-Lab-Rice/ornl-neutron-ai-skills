@@ -118,6 +118,36 @@ SetUB(
 SetUB(Workspace="ws_meta", UB=UB_matrix_3x3)
 ```
 
+### Updating the UB on an Existing SHIVER MDE (No Re-Reduction Needed)
+SHIVER's `GenerateDGSMDE` stores `MDEventWorkspace` events in **`QSample`** (`coordinate_system = 2`), **not** in `HKL`. Because the stored events are in sample momentum space rather than reciprocal-lattice units, you **do not need to re-reduce** from raw event NeXus files if an MDE was generated with a missing (`UBParameters={}`), wrong, or outdated UB matrix.
+
+Instead, load the existing MDE into memory (`FileBackEnd=False`), update its `OrientedLattice` with `SetUB` or `LoadIsawUB`, and save it back with `SaveMD`:
+
+```python
+from pathlib import Path
+from mantid.simpleapi import DeleteWorkspace, LoadIsawUB, LoadMD, SaveMD, SetUB
+
+mde_path = Path("/SNS/<BEAMLINE>/IPTS-<number>/shared/MDE/<dataset>.nxs")
+ws = LoadMD(Filename=str(mde_path), FileBackEnd=False)
+
+# Option A: Load a refined ISAW .mat UB file from shared/
+LoadIsawUB(InputWorkspace=ws, Filename="/SNS/<BEAMLINE>/IPTS-<number>/shared/UB/aligned.mat")
+
+# Option B: Or set lattice parameters + orienting vectors (u, v) or a 3x3 UB array
+# SetUB(Workspace=ws, a=a, b=b, c=c, alpha=alpha, beta=beta, gamma=gamma, u=u, v=v)
+# SetUB(Workspace=ws, UB=ub_3x3)
+
+# Atomic overwrite so concurrent readers never see a half-written file
+partial = mde_path.with_name(mde_path.stem + ".partial.nxs")
+SaveMD(InputWorkspace=ws, Filename=str(partial))
+mde_path.unlink()
+partial.rename(mde_path)
+DeleteWorkspace(ws)
+```
+
+> [!TIP]
+> If multiple processes read/slice the same `.nxs` MDE concurrently on `analysis.sns.gov`, set `HDF5_USE_FILE_LOCKING=FALSE` in the environment to prevent `H5Fopen failed` locking errors.
+
 ---
 
 ## 3. Vanadium Normalization
